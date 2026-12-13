@@ -4,10 +4,12 @@
 #include "rtc.h"
 #include "lvgl.h"
 
-extern RTC_TimeTypeDef Time;
-extern RTC_DateTypeDef Date;
+typedef struct {
+    RTC_TimeTypeDef time;
+    RTC_DateTypeDef date;
+} WatchCalendar_t;
 
-HAL_StatusTypeDef SetTime_Read(void);
+HAL_StatusTypeDef SetTime_Read(WatchCalendar_t *calendar);
 void SetTime_Open(lv_event_t *event);
 
 #endif

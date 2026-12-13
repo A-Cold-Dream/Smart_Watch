@@ -2,14 +2,17 @@
 #define __LCD_H
 #include "sys.h"
 
-typedef void (*LCD_CallbackFunc_t)(void);
-
-void LCD_Fill(u16 xsta,u16 ysta,u16 xend,u16 yend,u16 color);//指定区域填充颜色
-void LCD_Color_Fill(u16 xsta,u16 ysta,u16 xend,u16 yend,u16 *color);
-void LCD_Set_Window_Raw(u16 x1,u16 y1,u16 x2,u16 y2);
 void LCD_Set_Window(u16 x1,u16 y1,u16 x2,u16 y2);
-void LCD_Write_Pixels(u8 *buf,u32 len);
-void LCD_Set_Flush_Complete_Callback(LCD_CallbackFunc_t cb);
+/* RGB565 高字节在前，长度单位为字节，发送完成后返回。 */
+void LCD_Write_Pixels(const u8 *pixels, u32 length);
+/* 异步发送后，复用缓冲区或设置下一窗口前调用 LCD_Wait_Pixels。 */
+void LCD_Write_Pixels_Async(const u8 *pixels, u32 length);
+void LCD_Wait_Pixels(void);
+
+/* LVGL 已负责绘图。单独调试裸屏时可开启原有画点、字库等接口。 */
+#define LCD_USE_BASIC_DRAW 0
+#if LCD_USE_BASIC_DRAW
+void LCD_Fill(u16 xsta,u16 ysta,u16 xend,u16 yend,u16 color);//指定区域填充颜色
 void LCD_DrawPoint(u16 x,u16 y,u16 color);//在指定位置画一个点
 void LCD_DrawLine(u16 x1,u16 y1,u16 x2,u16 y2,u16 color);//在指定位置画一条线
 void LCD_DrawRectangle(u16 x1, u16 y1, u16 x2, u16 y2,u16 color);//在指定位置画一个矩形
@@ -53,9 +56,6 @@ void LCD_ShowPicture(u16 x,u16 y,u16 length,u16 width,const u8 pic[]);//显示�
 #define LGRAYBLUE        0XA651 //浅灰蓝色(中间层颜色)
 #define LBBLUE           0X2B12 //浅棕蓝色(选择条目的反色)
 
+#endif /* LCD_USE_BASIC_DRAW */
+
 #endif
-
-
-
-
-

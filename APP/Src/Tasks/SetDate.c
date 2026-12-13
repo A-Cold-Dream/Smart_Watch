@@ -26,18 +26,19 @@ static void update_days(gg_SetData_t *page, unsigned day)
 static void load_date(lv_event_t *event)
 {
     gg_SetData_t *page = lv_event_get_user_data(event);
-    if (SetTime_Read() != HAL_OK) {
+    WatchCalendar_t now;
+    if (SetTime_Read(&now) != HAL_OK) {
         lv_obj_add_state(page->Save, LV_STATE_DISABLED);
         lv_label_set_text_static(page->Top, "Read error");
         return;
     }
     lv_obj_remove_state(page->Save, LV_STATE_DISABLED);
     lv_label_set_text_static(page->Top, "Set Date");
-    year = 2000U + Date.Year;
+    year = 2000U + now.date.Year;
     lv_label_set_text_fmt(page->year, "%u", year);
-    lv_roller_set_selected(page->Mon, Date.Month - 1U, LV_ANIM_OFF);
-    lv_roller_set_selected(page->week, Date.WeekDay - 1U, LV_ANIM_OFF);
-    update_days(page, Date.Date);
+    lv_roller_set_selected(page->Mon, now.date.Month - 1U, LV_ANIM_OFF);
+    lv_roller_set_selected(page->week, now.date.WeekDay - 1U, LV_ANIM_OFF);
+    update_days(page, now.date.Date);
 }
 
 static void change_calendar(lv_event_t *event)

@@ -2,6 +2,7 @@
 #include "FreeRTOS.h"
 #include "cmsis_os2.h"
 #include "watch_display.h"
+#include "watch_widgets.h"
 #include "gui_guider.h"
 #include "assets/fonts/gg_font.h"
 
@@ -9,9 +10,7 @@ extern osTimerId_t StopwatchTimerHandle;
 extern osTimerId_t CountdownTimerHandle;
 
 /* 计时状态只由 LVGL 任务读写。软件定时器回调只发线程标志。 */
-static enum { WATCH_IDLE, 
-              WATCH_RUNNING, 
-              WATCH_PAUSED } watch_state;
+static enum { WATCH_IDLE, WATCH_RUNNING, WATCH_PAUSED } watch_state;
 static uint32_t watch_started, watch_elapsed;
 static lv_obj_t *watch_screen, *watch_value, *watch_toggle;
 
@@ -20,7 +19,7 @@ static uint32_t countdown_started, countdown_ticks;
 static unsigned selected_seconds = 60U;
 static lv_obj_t *countdown_screen, *edit_panel, *minutes, *seconds;
 static lv_obj_t *countdown_value, *countdown_toggle;
-static lv_timer_t *countdown_refresh;
+static unsigned shown_seconds;
 static gg_ui_t *ui;
 static int32_t menu_scroll;
 
@@ -39,18 +38,9 @@ static lv_obj_t *new_screen(const char *title)
 static lv_obj_t *button(lv_obj_t *screen, const char *text, int width, int x, int y,
                         lv_event_cb_t clicked, void *data)
 {
-    lv_obj_t *key = lv_label_create(screen);
-    lv_label_set_text_static(key, text);
-    lv_obj_add_flag(key, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_size(key, width, 40);
+    lv_obj_t *key = Watch_Button(screen, text, width, clicked, data);
     lv_obj_align(key, LV_ALIGN_BOTTOM_MID, x, y);
-    lv_obj_set_style_text_align(key, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_pad_top(key, 10, 0);
     lv_obj_set_style_radius(key, 8, 0);
-    lv_obj_set_style_bg_opa(key, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(key, lv_color_hex(0x204658), 0);
-    lv_obj_set_style_bg_color(key, lv_color_hex(0x397795), LV_STATE_PRESSED);
-    lv_obj_add_event_cb(key, clicked, LV_EVENT_CLICKED, data);
     return key;
 }
 
@@ -155,26 +145,25 @@ void Stopwatch_Open(lv_event_t *event)
     button(watch_screen, "Back", 204, 0, -14, go_back, NULL);
 }
 
-static lv_obj_t *duration_roller(const char *unit, int x, unsigned value, const char *options)
+static lv_obj_t *duration_roller(const char *unit, int x, unsigned value)
 {
     lv_obj_t *label = lv_label_create(edit_panel);
     lv_label_set_text_static(label, unit);
     lv_obj_align(label, LV_ALIGN_TOP_MID, x, 0);
-    lv_obj_t *roller = lv_roller_create(edit_panel);
-    lv_roller_set_options(roller, options, LV_ROLLER_MODE_NORMAL);
+    lv_obj_t *roller = Watch_Roller(edit_panel, 59U, value);
     lv_roller_set_visible_row_count(roller, 3);
     lv_obj_set_width(roller, 74);
     lv_obj_align(roller, LV_ALIGN_BOTTOM_MID, x, 0);
-    lv_roller_set_selected(roller, value, LV_ANIM_OFF);
     return roller;
 }
 
-static void refresh_remaining(lv_timer_t *timer)
+/* 复用页面刷新周期。只在可见的倒计时数字变化时重绘。 */
+void Countdown_Refresh(void)
 {
-    (void)timer;
-    uint32_t elapsed = osKernelGetTickCount() - countdown_started;
-    uint32_t left = elapsed < countdown_ticks ? countdown_ticks - elapsed : 0U;
-    unsigned sec = (left * portTICK_PERIOD_MS + 999U) / 1000U;
+    if (!countdown_running || !countdown_screen || countdown_screen != lv_screen_active()) return;
+    unsigned sec = (Countdown_RemainingMs() + 999U) / 1000U;
+    if (sec == shown_seconds) return;
+    shown_seconds = sec;
     lv_label_set_text_fmt(countdown_value, "%02u:%02u", sec / 60U, sec % 60U);
 }
 
@@ -183,12 +172,8 @@ static void countdown_controls(void)
     lv_obj_set_flag(edit_panel, LV_OBJ_FLAG_HIDDEN, countdown_running);
     lv_obj_set_flag(countdown_value, LV_OBJ_FLAG_HIDDEN, !countdown_running);
     lv_label_set_text_static(countdown_toggle, countdown_running ? "Stop" : "Start");
-    if (countdown_running) {
-        refresh_remaining(NULL);
-        lv_timer_resume(countdown_refresh);
-    } else {
-        lv_timer_pause(countdown_refresh);
-    }
+    shown_seconds = UINT32_MAX;
+    Countdown_Refresh();
 }
 
 static void toggle_countdown(lv_event_t *event)
@@ -196,7 +181,7 @@ static void toggle_countdown(lv_event_t *event)
     (void)event;
     if (countdown_running) {
         /* 到时与点击同时发生时，优先显示到时提醒。 */
-        if (osKernelGetTickCount() - countdown_started >= countdown_ticks) return;
+        if (Countdown_RemainingMs() == 0U) return;
         countdown_running = false;
         osTimerStop(CountdownTimerHandle);
     } else {
@@ -213,12 +198,6 @@ static void toggle_countdown(lv_event_t *event)
     countdown_controls();
 }
 
-static void delete_countdown(lv_event_t *event)
-{
-    (void)event;
-    lv_timer_delete(countdown_refresh);
-}
-
 void Countdown_Open(lv_event_t *event)
 {
     countdown_screen = open_from_menu(event, "Countdown");
@@ -230,21 +209,13 @@ void Countdown_Open(lv_event_t *event)
     lv_obj_set_size(edit_panel, 210, 136);
     lv_obj_align(edit_panel, LV_ALIGN_CENTER, 0, -29);
 
-    char options[60 * 3];
-    for (unsigned i = 0; i < 60U; ++i) {
-        options[i * 3U] = '0' + i / 10U;
-        options[i * 3U + 1U] = '0' + i % 10U;
-        options[i * 3U + 2U] = i == 59U ? '\0' : '\n';
-    }
-    minutes = duration_roller("Min", -50, selected_seconds / 60U, options);
-    seconds = duration_roller("Sec", 50, selected_seconds % 60U, options);
+    minutes = duration_roller("Min", -50, selected_seconds / 60U);
+    seconds = duration_roller("Sec", 50, selected_seconds % 60U);
     countdown_value = lv_label_create(countdown_screen);
     lv_obj_set_style_text_font(countdown_value, &lv_font_Alatsi_48, 0);
     lv_obj_align(countdown_value, LV_ALIGN_CENTER, 0, -15);
     button(countdown_screen, "Back", 96, -54, -18, go_back, NULL);
     countdown_toggle = button(countdown_screen, "Start", 96, 54, -18, toggle_countdown, NULL);
-    countdown_refresh = lv_timer_create(refresh_remaining, 200U, NULL);
-    lv_obj_add_event_cb(countdown_screen, delete_countdown, LV_EVENT_DELETE, NULL);
     countdown_controls();
 }
 
@@ -278,7 +249,7 @@ void Countdown_RestoreMs(uint32_t remaining)
 void Countdown_Expired(void)
 {
     /* 停止或重新开始后可能还会收到旧通知，使用当前起点复核。 */
-    if (!countdown_running || osKernelGetTickCount() - countdown_started < countdown_ticks) return;
+    if (Countdown_RemainingMs() != 0U) return;
     countdown_running = false;
     lv_obj_t *previous = lv_display_get_screen_loading(NULL);
     if (!previous) previous = lv_screen_active();

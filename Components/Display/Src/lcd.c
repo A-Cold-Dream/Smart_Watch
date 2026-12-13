@@ -1,49 +1,121 @@
 #include "lcd.h"
 #include "lcd_init.h"
-#include "lcdfont.h"
-#include "delay.h"
 #include "spi.h"
+#include "FreeRTOS.h"
+#include "semphr.h"
 
+#define OFFSET_Y 20U
 
-#define OFFSET_Y 20
+static StaticSemaphore_t tx_storage;
+static SemaphoreHandle_t tx_done;
+static uint8_t dma_failed;
+static const u8 *tx_pixels;
+static u32 tx_length;
 
-static LCD_CallbackFunc_t lcd_ready_cb = NULL;
-
-/*
- * 本屏可见区域在 ST7789 GRAM 里向下偏移 OFFSET_Y 行，所以任何面向用户的
- * 坐标都要加上这个偏移。这里把窗口设置集中成两个入口，避免每个函数各写一份：
- *   LCD_Set_Window()      —— 用户坐标（自动加 OFFSET_Y）
- *   LCD_Set_Window_Raw()  —— 物理坐标（不加偏移，供 LVGL 的 flush 使用）
- */
-void LCD_Set_Window_Raw(u16 x1,u16 y1,u16 x2,u16 y2)
+void LCD_Set_Window(u16 x1, u16 y1, u16 x2, u16 y2)
 {
-	LCD_WR_REG(0x2a);//列地址设置
-	LCD_WR_DATA(x1);
-	LCD_WR_DATA(x2);
-	LCD_WR_REG(0x2b);//行地址设置
-	LCD_WR_DATA(y1);
-	LCD_WR_DATA(y2);
-	LCD_WR_REG(0x2c);//储存器写
+    LCD_Address_Set(x1, y1 + OFFSET_Y, x2, y2 + OFFSET_Y);
 }
 
-void LCD_Set_Window(u16 x1,u16 y1,u16 x2,u16 y2)
+static void notify_tx_done(SPI_HandleTypeDef *spi)
 {
-	LCD_Set_Window_Raw(x1, y1 + OFFSET_Y, x2, y2 + OFFSET_Y);
+    if (spi != &hspi1 || !tx_done) return;
+    BaseType_t wake = pdFALSE;
+    xSemaphoreGiveFromISR(tx_done, &wake);
+    portYIELD_FROM_ISR(wake);
 }
 
-/*
- * 连续写入像素数据（RGB565，高字节在前）。
- * 调用者提供已转换为屏幕字节序的连续数据。
- */
-void LCD_Write_Pixels(u8 *buf,u32 len)
+void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *spi)
 {
-	while (len > 0) {
-		uint16_t chunk = len > UINT16_MAX ? UINT16_MAX : (uint16_t)len;
-		if (HAL_SPI_Transmit(&hspi1, buf, chunk, 250) != HAL_OK) Error_Handler();
-		buf += chunk;
-		len -= chunk;
-	}
+    notify_tx_done(spi);
 }
+
+void HAL_SPI_ErrorCallback(SPI_HandleTypeDef *spi)
+{
+    notify_tx_done(spi);
+}
+
+static HAL_StatusTypeDef wait_dma(void)
+{
+    if (xSemaphoreTake(tx_done, pdMS_TO_TICKS(250U)) != pdTRUE ||
+        HAL_SPI_GetError(&hspi1) != HAL_SPI_ERROR_NONE) {
+        HAL_SPI_Abort(&hspi1);
+        return HAL_ERROR;
+    }
+    return HAL_OK;
+}
+
+static HAL_StatusTypeDef write_pixels_dma(const u8 *pixels, u32 length)
+{
+    DMA_HandleTypeDef *dma = hspi1.hdmatx;
+    if (!dma) return HAL_ERROR;
+    if (!tx_done) tx_done = xSemaphoreCreateBinaryStatic(&tx_storage);
+
+    /* 开机和唤醒时 MX_SPI1_Init 会恢复半字对齐，8 位 SPI 需按字节搬运。 */
+    if (dma->Init.PeriphDataAlignment != DMA_PDATAALIGN_BYTE ||
+        dma->Init.MemDataAlignment != DMA_MDATAALIGN_BYTE) {
+        dma->Init.PeriphDataAlignment = DMA_PDATAALIGN_BYTE;
+        dma->Init.MemDataAlignment = DMA_MDATAALIGN_BYTE;
+        if (HAL_DMA_Init(dma) != HAL_OK) return HAL_ERROR;
+    }
+
+    /* 只有超出 DMA 单次长度时才在这里等待，最后一段交给调用方等待。 */
+    while (length) {
+        uint16_t chunk = length > UINT16_MAX ? UINT16_MAX : (uint16_t)length;
+        if (HAL_SPI_Transmit_DMA(&hspi1, pixels, chunk) != HAL_OK) {
+            HAL_SPI_Abort(&hspi1);
+            return HAL_ERROR;
+        }
+        if (length > chunk && wait_dma() != HAL_OK) return HAL_ERROR;
+        pixels += chunk;
+        length -= chunk;
+    }
+    return HAL_OK;
+}
+
+static void write_pixels_polling(const u8 *pixels, u32 length)
+{
+    if (!dma_failed) {
+        /* 传输异常时从当前窗口起点重发，本次运行退回轮询。 */
+        dma_failed = 1U;
+        LCD_WR_REG(0x2C);
+    }
+
+    while (length) {
+        uint16_t chunk = length > UINT16_MAX ? UINT16_MAX : (uint16_t)length;
+        if (HAL_SPI_Transmit(&hspi1, pixels, chunk, 250U) != HAL_OK) Error_Handler();
+        pixels += chunk;
+        length -= chunk;
+    }
+}
+
+void LCD_Write_Pixels_Async(const u8 *pixels, u32 length)
+{
+    if (!length) return;
+    if (dma_failed || write_pixels_dma(pixels, length) != HAL_OK) {
+        write_pixels_polling(pixels, length);
+        return;
+    }
+    /* 保留原始数据，传输出错时仍可重发整个窗口。 */
+    tx_pixels = pixels;
+    tx_length = length;
+}
+
+void LCD_Wait_Pixels(void)
+{
+    if (!tx_pixels) return;
+    if (wait_dma() != HAL_OK) write_pixels_polling(tx_pixels, tx_length);
+    tx_pixels = NULL;
+}
+
+void LCD_Write_Pixels(const u8 *pixels, u32 length)
+{
+    LCD_Write_Pixels_Async(pixels, length);
+    LCD_Wait_Pixels();
+}
+
+#if LCD_USE_BASIC_DRAW
+#include "lcdfont.h"
 
 /******************************************************************************
       函数说明：在指定区域填充颜色
@@ -61,48 +133,6 @@ void LCD_Fill(u16 xsta,u16 ysta,u16 xend,u16 yend,u16 color)
 		for(j=xsta;j<xend;j++)
 		{
 			LCD_WR_DATA(color);
-		}
-	}
-}
-
-/******************************************************************************
-      函数说明：在指定区域填充颜色
-      入口数据：xsta,ysta   起始坐标
-                xend,yend   终止坐标
-								color       要填充的颜色
-      返回值：  无
-******************************************************************************/
-void LCD_Color_Fill(u16 xsta,u16 ysta,u16 xend,u16 yend,u16 *color_p)
-{
-	u16 width,height;
-	uint32_t byte_count;
-
-	width = xend-xsta+1;
-	height = yend-ysta+1;
-	byte_count = (uint32_t)width * height * 2U;
-	if(byte_count > 0xFFFFU) byte_count = 0xFFFFU;   /* HAL_SPI_Transmit 的长度参数是 uint16_t */
-
-	LCD_Set_Window(xsta,ysta,xend,yend);
-
-	HAL_SPI_Transmit_DMA(&hspi1,(uint8_t*)color_p,(uint16_t)byte_count);
-}
-
-// 设置通知的回调函数
-void LCD_Set_Flush_Complete_Callback(LCD_CallbackFunc_t cb)
-{
-	lcd_ready_cb = cb;
-}
-
-// DMA 传输完成中断回调
-void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *hspi)
-{
-	if (hspi->Instance == SPI1)
-	{
-		// 确保最后一位数据离开 STM32 的移位寄存器
-		while (hspi->Instance->SR & SPI_FLAG_BSY);
-		if (lcd_ready_cb)
-		{
-			lcd_ready_cb();
 		}
 	}
 }
@@ -644,4 +674,4 @@ void LCD_ShowPicture(u16 x,u16 y,u16 length,u16 width,const u8 pic[])
 	}
 }
 
-
+#endif /* LCD_USE_BASIC_DRAW */

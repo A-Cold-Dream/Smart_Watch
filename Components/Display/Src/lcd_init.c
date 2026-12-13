@@ -5,6 +5,13 @@
 #include "cmsis_os2.h"
 #include "FreeRTOS.h"
 
+/* 开机和唤醒后，趁 SPI1 尚未使能只改分频。PCLK2 100 MHz，4 分频为 25 MHz。 */
+static void LCD_Set_SPI_Clock(void)
+{
+	hspi1.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_4;
+	MODIFY_REG(hspi1.Instance->CR1, SPI_CR1_BR, hspi1.Init.BaudRatePrescaler);
+}
+
 /******************************************************************************
       函数说明：LCD端口初始化
       入口数据：无
@@ -168,6 +175,7 @@ void LCD_ST7789_SleepIn(void)
 ******************************************************************************/
 void LCD_ST7789_SleepOut(void)
 {
+	LCD_Set_SPI_Clock();
 	LCD_WR_REG(0x11);
 	osDelay(pdMS_TO_TICKS(120U));
 }
@@ -180,6 +188,7 @@ void LCD_ST7789_SleepOut(void)
 ******************************************************************************/
 void LCD_Init(void)
 {
+	LCD_Set_SPI_Clock();
 	LCD_GPIO_Init();//初始化GPIO
 	LCD_CS_Clr();		//chip select
 	
