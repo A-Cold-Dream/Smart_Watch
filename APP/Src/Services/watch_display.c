@@ -12,6 +12,9 @@
 #include "task.h"
 #include "custom.h"
 #include "gg_utils.h"
+#if WATCH_USE_NEW_UI
+#include "assets/fonts/ui_clock.h"
+#endif
 #include "lcd.h"
 #include "lcd_init.h"
 #include "main.h"
@@ -130,10 +133,17 @@ static void refresh_clock(gg_main_t *page)
     static const char *const weekdays[] = {"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"};
     WatchCalendar_t now;
     if (SetTime_Read(&now) != HAL_OK) return;
+#if WATCH_USE_NEW_UI
+    UI_ClockSet(page->clock, now.time.Hours, now.time.Minutes);
+    if (now.date.WeekDay >= 1U && now.date.WeekDay <= 7U)
+        update_label(page->riqi, "%s %02u-%02u", weekdays[now.date.WeekDay - 1U],
+                     (unsigned)now.date.Month, (unsigned)now.date.Date);
+#else
     update_label(page->clock, "%02u:%02u", (unsigned)now.time.Hours, (unsigned)now.time.Minutes);
     if (now.date.WeekDay >= 1U && now.date.WeekDay <= 7U)
         update_label(page->riqi, "%02u-%02u  %s", (unsigned)now.date.Month, (unsigned)now.date.Date,
                      weekdays[now.date.WeekDay - 1U]);
+#endif
 }
 
 /* 表盘和温湿度页共用一帧数据。临界区内只复制样本，不调用 LVGL。 */
@@ -160,8 +170,10 @@ static void refresh_environment(lv_timer_t *timer)
         if (!sample.valid) return;
         update_label(home->wendu_label_4, "%s%d°", sign, magnitude / 10);
         update_label(home->shidu_label_4, "%u%%", humidity / 10U);
+#if !WATCH_USE_NEW_UI
         lv_arc_set_value(home->wendu, magnitude / 10);
         lv_arc_set_value(home->shidu, humidity / 10U);
+#endif
     } else if (sample.valid) {
         update_label(detail->label_2, "Temp:  %s%d.%d°\n\nHumidity:  %u.%u%%",
                      sign, magnitude / 10, magnitude % 10, humidity / 10U, humidity % 10U);

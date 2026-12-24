@@ -5,6 +5,9 @@
 #include "watch_widgets.h"
 #include "gui_guider.h"
 #include "assets/fonts/gg_font.h"
+#if WATCH_USE_NEW_UI
+#include "screens/ui_timer.h"
+#endif
 
 extern osTimerId_t StopwatchTimerHandle;
 extern osTimerId_t CountdownTimerHandle;
@@ -27,14 +30,19 @@ static lv_obj_t *new_screen(const char *title)
 {
     lv_obj_t *screen = lv_obj_create(NULL);
     lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
+#if WATCH_USE_NEW_UI
+    UI_TimerHeader(screen, title);
+#else
     lv_obj_set_style_bg_color(screen, lv_color_hex(0x101518), 0);
     lv_obj_set_style_text_color(screen, lv_color_white(), 0);
     lv_obj_t *label = lv_label_create(screen);
     lv_label_set_text_static(label, title);
     lv_obj_align(label, LV_ALIGN_TOP_MID, 0, 18);
+#endif
     return screen;
 }
 
+#if !WATCH_USE_NEW_UI
 static lv_obj_t *button(lv_obj_t *screen, const char *text, int width, int x, int y,
                         lv_event_cb_t clicked, void *data)
 {
@@ -43,6 +51,7 @@ static lv_obj_t *button(lv_obj_t *screen, const char *text, int width, int x, in
     lv_obj_set_style_radius(key, 8, 0);
     return key;
 }
+#endif
 
 static void go_back(lv_event_t *event)
 {
@@ -136,6 +145,10 @@ void Stopwatch_Open(lv_event_t *event)
     watch_screen = open_from_menu(event, "Stopwatch");
     lv_obj_null_on_delete(&watch_screen);
     lv_obj_add_event_cb(watch_screen, leave_watch, LV_EVENT_SCREEN_UNLOAD_START, NULL);
+#if WATCH_USE_NEW_UI
+    watch_toggle = UI_StopwatchCreate(watch_screen, &watch_value, toggle_watch, end_watch, go_back);
+    show_elapsed(0U);
+#else
     watch_value = lv_label_create(watch_screen);
     lv_obj_set_style_text_font(watch_value, &lv_font_montserratMedium_18, 0);
     lv_obj_align(watch_value, LV_ALIGN_CENTER, 0, -26);
@@ -143,8 +156,10 @@ void Stopwatch_Open(lv_event_t *event)
     watch_toggle = button(watch_screen, "Start", 96, -54, -66, toggle_watch, NULL);
     button(watch_screen, "End", 96, 54, -66, end_watch, NULL);
     button(watch_screen, "Back", 204, 0, -14, go_back, NULL);
+#endif
 }
 
+#if !WATCH_USE_NEW_UI
 static lv_obj_t *duration_roller(const char *unit, int x, unsigned value)
 {
     lv_obj_t *label = lv_label_create(edit_panel);
@@ -156,6 +171,7 @@ static lv_obj_t *duration_roller(const char *unit, int x, unsigned value)
     lv_obj_align(roller, LV_ALIGN_BOTTOM_MID, x, 0);
     return roller;
 }
+#endif
 
 /* 复用页面刷新周期。只在可见的倒计时数字变化时重绘。 */
 void Countdown_Refresh(void)
@@ -202,6 +218,10 @@ void Countdown_Open(lv_event_t *event)
 {
     countdown_screen = open_from_menu(event, "Countdown");
     lv_obj_null_on_delete(&countdown_screen);
+#if WATCH_USE_NEW_UI
+    edit_panel = UI_DurationPicker(countdown_screen, selected_seconds, &minutes, &seconds);
+    countdown_toggle = UI_CountdownCreate(countdown_screen, &countdown_value, toggle_countdown, go_back);
+#else
     edit_panel = lv_obj_create(countdown_screen);
     lv_obj_remove_style_all(edit_panel);
     lv_obj_remove_flag(edit_panel, LV_OBJ_FLAG_SCROLLABLE);
@@ -216,6 +236,7 @@ void Countdown_Open(lv_event_t *event)
     lv_obj_align(countdown_value, LV_ALIGN_CENTER, 0, -15);
     button(countdown_screen, "Back", 96, -54, -18, go_back, NULL);
     countdown_toggle = button(countdown_screen, "Start", 96, 54, -18, toggle_countdown, NULL);
+#endif
     countdown_controls();
 }
 
@@ -255,10 +276,14 @@ void Countdown_Expired(void)
     if (!previous) previous = lv_screen_active();
     bool close_tool = previous == countdown_screen || previous == watch_screen;
     lv_obj_t *alert = new_screen("Countdown");
+#if WATCH_USE_NEW_UI
+    UI_TimerAlert(alert, go_back, close_tool ? NULL : previous);
+#else
     lv_obj_t *message = lv_label_create(alert);
     lv_label_set_text_static(message, "Time's up!");
     lv_obj_align(message, LV_ALIGN_CENTER, 0, -12);
     button(alert, "OK", 136, 0, -24, go_back, close_tool ? NULL : previous);
+#endif
     lv_screen_load_anim(alert, LV_SCREEN_LOAD_ANIM_NONE, 0, 0, close_tool);
     lv_indev_wait_release(lv_indev_get_next(NULL));
     Watch_Display_UpdatePower(true);

@@ -81,6 +81,21 @@ file(GLOB_RECURSE WATCH_UI_SOURCES CONFIGURE_DEPENDS
     "Middlewares/MyUI/generated/*.c"
     "Middlewares/MyUI/custom/*.c"
 )
+# The two home pages provide the same setup_main() entry point.
+option(WATCH_USE_NEW_UI "Use the mint watch face in place of the GUI Guider home page" ON)
+if(WATCH_USE_NEW_UI)
+    list(REMOVE_ITEM WATCH_UI_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/Middlewares/MyUI/generated/screens/gg_main.c")
+    target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+        Middlewares/WatchUI/ui.c
+        Middlewares/WatchUI/ui_widgets.c
+        Middlewares/WatchUI/screens/ui_home.c
+        Middlewares/WatchUI/screens/ui_control.c
+        Middlewares/WatchUI/assets/fonts/ui_clock.c
+    )
+    target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE Middlewares/WatchUI)
+    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE WATCH_USE_NEW_UI=1)
+endif()
+
 file(GLOB WATCH_FONTS CONFIGURE_DEPENDS "Middlewares/MyUI/generated/assets/fonts/lv_font_*.c")
 foreach(font IN LISTS WATCH_FONTS)
     if(font MATCHES "/lv_font_Alatsi_48\\.c$")
