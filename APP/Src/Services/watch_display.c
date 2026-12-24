@@ -120,7 +120,11 @@ static void brightness_changed(lv_event_t *event)
 /* 比较控件现有文本，避免无变化时重新分配字符串、布局和刷屏。 */
 static void update_label(lv_obj_t *label, const char *format, ...)
 {
+#if WATCH_USE_NEW_UI
+    char text[32]; /* 最长一列是三个带符号的 int16_t。 */
+#else
     char text[128];
+#endif
     va_list args;
     va_start(args, format);
     lv_vsnprintf(text, sizeof(text), format, args);
@@ -167,7 +171,13 @@ static void refresh_environment(lv_timer_t *timer)
     unsigned humidity = sample.humidity_x10;
     if (page == &home->screen) {
         refresh_clock(home);
-        if (!sample.valid) return;
+        if (!sample.valid) {
+#if WATCH_USE_NEW_UI
+            update_label(home->wendu_label_4, "--°");
+            update_label(home->shidu_label_4, "--%%");
+#endif
+            return;
+        }
         update_label(home->wendu_label_4, "%s%d°", sign, magnitude / 10);
         update_label(home->shidu_label_4, "%u%%", humidity / 10U);
 #if !WATCH_USE_NEW_UI
@@ -175,13 +185,28 @@ static void refresh_environment(lv_timer_t *timer)
         lv_arc_set_value(home->shidu, humidity / 10U);
 #endif
     } else if (sample.valid) {
+#if WATCH_USE_NEW_UI
+        update_label(detail->label_1, "%s%d.%d°C", sign, magnitude / 10, magnitude % 10);
+        update_label(detail->label_2, "%u.%u%%", humidity / 10U, humidity % 10U);
+    } else {
+        update_label(detail->label_1, "--.-°C");
+        update_label(detail->label_2, "--.-%%");
+#else
         update_label(detail->label_2, "Temp:  %s%d.%d°\n\nHumidity:  %u.%u%%",
                      sign, magnitude / 10, magnitude % 10, humidity / 10U, humidity % 10U);
     } else {
         update_label(detail->label_2, "Temp:  --.-°\n\nHumidity:  --.-%%");
+#endif
     }
 }
 
+#if WATCH_USE_NEW_UI
+static void update_axes(lv_obj_t *label, const int16_t axes[3], bool valid)
+{
+    if (valid) update_label(label, "%d\n%d\n%d", axes[0], axes[1], axes[2]);
+    else update_label(label, "--\n--\n--");
+}
+#else
 static void format_axes(char *text, size_t capacity, const int16_t axes[3], uint8_t valid)
 {
     if (valid)
@@ -189,6 +214,7 @@ static void format_axes(char *text, size_t capacity, const int16_t axes[3], uint
     else
         lv_snprintf(text, capacity, "X: --\nY: --\nZ: --");
 }
+#endif
 
 static void refresh_active_page(lv_timer_t *timer)
 {
@@ -213,6 +239,10 @@ static void refresh_active_page(lv_timer_t *timer)
         taskENTER_CRITICAL();
         MPU6050_Sample_t sample = MPU6050_Sample;
         taskEXIT_CRITICAL();
+#if WATCH_USE_NEW_UI
+        update_axes(ui->Attitude_Solving.label_1_copy1, sample.accel, sample.valid);
+        update_axes(ui->Attitude_Solving.label_2_copy, sample.gyro, sample.valid);
+#else
         lv_obj_t *label = ui->Attitude_Solving.label_2_copy;
         if (sample.valid)
             update_label(label, "Xacc = %d\nYacc = %d\nZacc = %d\nXgyro = %d\nYgyro = %d\nZgyro = %d",
@@ -220,29 +250,45 @@ static void refresh_active_page(lv_timer_t *timer)
                          sample.gyro[0], sample.gyro[1], sample.gyro[2]);
         else
             update_label(label, "Xacc = xx\nYacc = xx\nZacc = xx\nXgyro = xx\nYgyro = xx\nZgyro = xx");
+#endif
     } else if (page == &ui->Barometer_Measure.screen) {
         taskENTER_CRITICAL();
         SPL06_001_Sample_t sample = SPL06_001_Sample;
         taskEXIT_CRITICAL();
         lv_obj_t *label = ui->Barometer_Measure.label_2_copy;
         int pa = sample.pressure_pa;
+#if WATCH_USE_NEW_UI
+        if (sample.valid) update_label(label, "%d.%02d", pa / 100, pa % 100);
+        else update_label(label, "--");
+#else
         if (sample.valid) update_label(label, "Pressure\n%d.%02d hPa", pa / 100, pa % 100);
         else update_label(label, "Pressure\n-- hPa");
+#endif
     } else if (page == &ui->Magnetic_Measure.screen) {
         taskENTER_CRITICAL();
         LSM303DLHC_Sample_t sample = LSM303DLHC_Sample;
         taskEXIT_CRITICAL();
+#if WATCH_USE_NEW_UI
+        update_axes(ui->Magnetic_Measure.label_1_copy1, sample.mag, sample.mag_valid);
+        update_axes(ui->Magnetic_Measure.label_2_copy, sample.accel, sample.accel_valid);
+#else
         char mag[40], accel[40];
         format_axes(mag, sizeof(mag), sample.mag, sample.mag_valid);
         format_axes(accel, sizeof(accel), sample.accel, sample.accel_valid);
         update_label(ui->Magnetic_Measure.label_2_copy, "Mag raw\n%s\nAccel mg\n%s", mag, accel);
+#endif
     } else if (page == &ui->Heart_Rate_Measure.screen) {
         taskENTER_CRITICAL();
         EM7028_Sample_t sample = EM7028_Sample;
         taskEXIT_CRITICAL();
         lv_obj_t *label = ui->Heart_Rate_Measure.label_2_copy;
+#if WATCH_USE_NEW_UI
+        if (sample.valid) update_label(label, "%u", (unsigned)sample.optical_raw);
+        else update_label(label, "--");
+#else
         if (sample.valid) update_label(label, "Optical raw\n%u", (unsigned)sample.optical_raw);
         else update_label(label, "Optical raw\n--");
+#endif
     } else {
         Countdown_Refresh();
     }

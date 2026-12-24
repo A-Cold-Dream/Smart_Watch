@@ -116,7 +116,7 @@ void UI_HomeCreate(gg_main_t *home)
     home->bushu_text = UI_Label(screen, &lv_font_montserratMedium_22, "");
     lv_label_set_text_fmt(home->bushu_text, "%u,%03u", DEMO_STEPS / 1000U, DEMO_STEPS % 1000U);
     lv_obj_set_pos(home->bushu_text, 56, 147);
-    lv_obj_t *goal = UI_Label(screen, &lv_font_montserratMedium_14, "");
+    lv_obj_t *goal = UI_Label(screen, LV_FONT_DEFAULT, "");
     lv_label_set_text_fmt(goal, "/ %u,%03u", STEP_GOAL / 1000U, STEP_GOAL % 1000U);
     lv_obj_set_style_text_color(goal, UI_MUTED, 0);
     lv_obj_align(goal, LV_ALIGN_TOP_RIGHT, -12, 154);

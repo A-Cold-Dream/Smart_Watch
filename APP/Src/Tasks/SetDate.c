@@ -23,9 +23,8 @@ static void update_days(gg_SetData_t *page, unsigned day)
     lv_roller_set_selected(page->day, LV_MIN(day, count) - 1U, LV_ANIM_OFF);
 }
 
-static void load_date(lv_event_t *event)
+static void read_calendar(gg_SetData_t *page)
 {
-    gg_SetData_t *page = lv_event_get_user_data(event);
     WatchCalendar_t now;
     if (SetTime_Read(&now) != HAL_OK) {
         lv_obj_add_state(page->Save, LV_STATE_DISABLED);
@@ -41,6 +40,13 @@ static void load_date(lv_event_t *event)
     update_days(page, now.date.Date);
 }
 
+#if !WATCH_USE_NEW_UI
+static void load_date(lv_event_t *event)
+{
+    read_calendar(lv_event_get_user_data(event));
+}
+#endif
+
 static void change_calendar(lv_event_t *event)
 {
     gg_SetData_t *page = lv_event_get_user_data(event);
@@ -53,7 +59,12 @@ static void change_calendar(lv_event_t *event)
 
 void SetDate_Bind(gg_SetData_t *page)
 {
+#if WATCH_USE_NEW_UI
+    /* 每次打开都会新建日期页，倒计时提醒返回时保留尚未保存的滚轮值。 */
+    read_calendar(page);
+#else
     lv_obj_add_event_cb(page->screen, load_date, LV_EVENT_SCREEN_LOAD_START, page);
+#endif
     lv_obj_add_event_cb(page->Mon, change_calendar, LV_EVENT_VALUE_CHANGED, page);
     lv_obj_add_event_cb(page->Plus, change_calendar, LV_EVENT_CLICKED, page);
     lv_obj_add_event_cb(page->Minus, change_calendar, LV_EVENT_CLICKED, page);

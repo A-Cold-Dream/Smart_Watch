@@ -1,26 +1,9 @@
 #include "ui_settings.h"
+#include "ui.h"
 #include "ui_theme.h"
 #include "ui_widgets.h"
 #include "watch_widgets.h"
 #include "events/gg_event.h"
-
-lv_obj_t *UI_EditorTitle(lv_obj_t *screen, const char *text)
-{
-    lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_bg_color(screen, UI_BLACK, 0);
-    lv_obj_set_style_text_color(screen, UI_WHITE, 0);
-    lv_obj_t *title = UI_Label(screen, &lv_font_montserratMedium_22, text);
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 24);
-    return title;
-}
-
-lv_obj_t *UI_EditorAction(lv_obj_t *screen, const char *text, bool primary,
-                          lv_event_cb_t clicked, void *data)
-{
-    lv_obj_t *key = UI_Button(screen, text, 106, clicked, data, primary);
-    lv_obj_set_pos(key, primary ? 124 : 10, 222);
-    return key;
-}
 
 /* 在卡片上直接绘制时钟和日历，两个入口无需额外图标字体。 */
 static void draw_icon(lv_event_t *event)
@@ -49,8 +32,7 @@ static void draw_icon(lv_event_t *event)
 static lv_obj_t *entry(gg_Setting_t *page, int y, const char *text, lv_obj_t **label)
 {
     lv_obj_t *key = UI_Card(page->screen, 10, y, 220, 66);
-    lv_obj_add_flag(key, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_bg_color(key, UI_TRACK, LV_STATE_PRESSED);
+    UI_CardEnable(key);
     lv_obj_add_event_cb(key, draw_icon, LV_EVENT_DRAW_MAIN, page);
     *label = UI_Label(key, &lv_font_montserratMedium_18, text);
     lv_obj_align(*label, LV_ALIGN_LEFT_MID, 62, 0);
@@ -66,11 +48,10 @@ void setup_Setting(gg_ui_t *ui)
     page->screen = lv_obj_create(NULL);
     lv_obj_set_user_data(page->screen, &page->screen);
     page->label_1_copy = UI_EditorTitle(page->screen, "Settings");
-    page->container_1_copy_button_1 = entry(page, 68, "TimeSet", &page->button_1_label_2_copy);
-    page->container_1_copy_button_1_copy = entry(page, 146, "DateSet", &page->button_1_copy_label_2_copy_copy);
-    page->label_2_copy = UI_Label(page->screen, &lv_font_montserratMedium_14, "Swipe to return");
-    lv_obj_set_style_text_color(page->label_2_copy, UI_MUTED, 0);
-    lv_obj_align(page->label_2_copy, LV_ALIGN_TOP_MID, 0, 237);
+    page->container_1_copy_button_1 = entry(page, 62, "Set time", &page->button_1_label_2_copy);
+    page->container_1_copy_button_1_copy = entry(page, 139, "Set date", &page->button_1_copy_label_2_copy_copy);
+    page->label_2_copy = UI_Button(page->screen, "Back", 220, UI_BackToMenu, ui, false);
+    lv_obj_set_pos(page->label_2_copy, 10, 222);
     gg_event_init_Setting(ui);
 }
 
@@ -104,7 +85,7 @@ lv_obj_t *UI_TimePicker(lv_obj_t *screen, const char *unit, int offset,
 static lv_obj_t *date_picker(lv_obj_t *screen, int offset, const char *caption,
                               const char *options, lv_obj_t **label)
 {
-    *label = UI_Label(screen, &lv_font_montserratMedium_14, caption);
+    *label = UI_Label(screen, LV_FONT_DEFAULT, caption);
     lv_obj_align(*label, LV_ALIGN_TOP_MID, offset, 55);
     lv_obj_t *roller = lv_roller_create(screen);
     lv_roller_set_options(roller, options, LV_ROLLER_MODE_NORMAL);

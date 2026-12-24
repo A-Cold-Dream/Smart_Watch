@@ -81,27 +81,39 @@ file(GLOB_RECURSE WATCH_UI_SOURCES CONFIGURE_DEPENDS
     "Middlewares/MyUI/generated/*.c"
     "Middlewares/MyUI/custom/*.c"
 )
-# The two home pages provide the same setup_main() entry point.
-option(WATCH_USE_NEW_UI "Use the mint watch face in place of the GUI Guider home page" ON)
+# Both layouts share GUI Guider's event handlers and packed fonts.
+option(WATCH_USE_NEW_UI "Use the mint WatchUI screens and navigation" ON)
 if(WATCH_USE_NEW_UI)
-    list(REMOVE_ITEM WATCH_UI_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/Middlewares/MyUI/generated/screens/gg_main.c")
+    list(FILTER WATCH_UI_SOURCES EXCLUDE REGEX "/generated/(screens/|gg_utils[.]c$)")
+    list(APPEND WATCH_UI_SOURCES
+        Middlewares/MyUI/generated/screens/gg_layer_sys.c
+        Middlewares/MyUI/generated/screens/gg_layer_top.c
+        Middlewares/MyUI/generated/screens/gg_layer_bottom.c
+    )
     target_sources(${CMAKE_PROJECT_NAME} PRIVATE
         Middlewares/WatchUI/ui.c
         Middlewares/WatchUI/ui_widgets.c
         Middlewares/WatchUI/screens/ui_home.c
         Middlewares/WatchUI/screens/ui_control.c
+        Middlewares/WatchUI/screens/ui_left.c
+        Middlewares/WatchUI/screens/ui_menu.c
+        Middlewares/WatchUI/screens/ui_sensors.c
+        Middlewares/WatchUI/screens/ui_settings.c
+        Middlewares/WatchUI/screens/ui_timer.c
+        Middlewares/WatchUI/assets/icons/ui_icons.c
         Middlewares/WatchUI/assets/fonts/ui_clock.c
     )
     target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE Middlewares/WatchUI)
-    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE WATCH_USE_NEW_UI=1)
+    target_compile_definitions(lvgl PUBLIC WATCH_USE_NEW_UI=1)
+    set(WATCH_FONT_OPTIONS --default-fallback)
 endif()
 
 file(GLOB WATCH_FONTS CONFIGURE_DEPENDS "Middlewares/MyUI/generated/assets/fonts/lv_font_*.c")
 foreach(font IN LISTS WATCH_FONTS)
     if(font MATCHES "/lv_font_Alatsi_48\\.c$")
-        watch_pack_font(WATCH_UI_SOURCES "${font}" --clock)
+        watch_pack_font(WATCH_UI_SOURCES "${font}" --clock ${WATCH_FONT_OPTIONS})
     else()
-        watch_pack_font(WATCH_UI_SOURCES "${font}")
+        watch_pack_font(WATCH_UI_SOURCES "${font}" ${WATCH_FONT_OPTIONS})
     endif()
 endforeach()
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE

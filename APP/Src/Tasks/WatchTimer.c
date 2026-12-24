@@ -31,7 +31,7 @@ static lv_obj_t *new_screen(const char *title)
     lv_obj_t *screen = lv_obj_create(NULL);
     lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
 #if WATCH_USE_NEW_UI
-    UI_TimerHeader(screen, title);
+    UI_EditorTitle(screen, title);
 #else
     lv_obj_set_style_bg_color(screen, lv_color_hex(0x101518), 0);
     lv_obj_set_style_text_color(screen, lv_color_white(), 0);
@@ -80,8 +80,16 @@ static lv_obj_t *open_from_menu(lv_event_t *event, const char *title)
 static void show_elapsed(uint32_t ticks)
 {
     uint32_t ms = ticks * portTICK_PERIOD_MS;
+#if WATCH_USE_NEW_UI
+    /* 20 ms 刷新一次的文本由 LVGL 任务独占，避免每帧释放并分配字符串。 */
+    static char elapsed[16];
+    lv_snprintf(elapsed, sizeof(elapsed), "%02u:%02u.%03u", (unsigned)(ms / 60000U),
+                (unsigned)(ms / 1000U % 60U), (unsigned)(ms % 1000U));
+    lv_label_set_text_static(watch_value, elapsed);
+#else
     lv_label_set_text_fmt(watch_value, "%02u:%02u.%03u", (unsigned)(ms / 60000U),
                           (unsigned)(ms / 1000U % 60U), (unsigned)(ms % 1000U));
+#endif
 }
 
 void Stopwatch_Refresh(void)

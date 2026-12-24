@@ -72,7 +72,12 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--clock", action="store_true")
+    parser.add_argument("--default-fallback", action="store_true")
     args = parser.parse_args()
     result = pack(args.source.read_text(encoding="utf-8"), args.clock)
+    if args.default_fallback:
+        # WatchUI already links LVGL's Montserrat 14 with symbols and the degree sign.
+        result = re.sub(r"\.fallback\s*=\s*&lv_font_montserrat_14_aligned\b",
+                        ".fallback = LV_FONT_DEFAULT", result)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(result, encoding="utf-8")

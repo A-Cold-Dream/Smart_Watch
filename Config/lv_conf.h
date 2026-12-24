@@ -69,8 +69,12 @@
 
 #if LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN
     /** Size of memory available for `lv_malloc()` in bytes (>= 2kB) */
-    /* 返回表盘后菜单可能仍驻留。堆还需容纳下拉面板绘制时的连续分配。 */
-    #define LV_MEM_SIZE (48 * 1024U)          /**< [bytes] */
+    /* 新界面按需重建应用页，旧界面仍保留原来的内存池大小。 */
+    #if WATCH_USE_NEW_UI
+        #define LV_MEM_SIZE (36 * 1024U)
+    #else
+        #define LV_MEM_SIZE (48 * 1024U)
+    #endif
 
     /** Size of the memory expand for `lv_malloc()` in bytes */
     #define LV_MEM_POOL_EXPAND_SIZE 0
